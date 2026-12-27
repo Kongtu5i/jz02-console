@@ -92,6 +92,7 @@ func newConsole(config consoleConfig, hosts map[string]bool, modules []Module) (
 	if err != nil {
 		return nil, err
 	}
+	remote := newRemoteAccess(config.AdminPath)
 	app := &console{
 		auth:         newAuthState(config.Admin),
 		templates:    templates,
@@ -177,9 +178,9 @@ func newConsole(config consoleConfig, hosts map[string]bool, modules []Module) (
 		h.Set("Cache-Control", "no-store")
 		policy := "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 		switch r.URL.Path {
-		case "/", "/login", "/setup", "/network", "/modules", "/modules/docs/development", sakuraModulePath, relayModulePath:
+		case "/", "/login", "/setup", "/network", "/modules", "/modules/docs/development", relayModulePath:
 			policy += "; script-src 'self'"
-		case proxyModulePath, dockerModulePath, ledModulePath, "/settings", "/services":
+		case proxyModulePath, dockerModulePath, ledModulePath, sakuraModulePath, "/settings", "/services":
 			policy += "; script-src 'self'; connect-src 'self'"
 		}
 		h.Set("Content-Security-Policy", policy)
@@ -187,9 +188,17 @@ func newConsole(config consoleConfig, hosts map[string]bool, modules []Module) (
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
-		if r.TLS == nil || !hosts[requestHostname(r.Host)] {
+		local := hosts[requestHostname(r.Host)]
+		allowed := local && !forwardedRequest(r)
+		if !local && r.TLS != nil && r.URL.Path != "/setup" && app.auth.currentAdmin().Name != "" {
+			allowed = remote.allows(r.Host)
+		}
+		if r.TLS == nil || !allowed {
 			http.Error(w, "无法访问此管理地址。", http.StatusForbidden)
 			return
+		}
+		if r.URL.Path == sakuraModulePath {
+			r = r.WithContext(context.WithValue(r.Context(), remoteAccessKey{}, remoteRequest{remote, !local}))
 		}
 		mux.ServeHTTP(w, r)
 	}), nil

@@ -22,6 +22,7 @@ const sakuraModulePath = "/modules/sakurafrp"
 var sakuraTabs = []ModuleTab{
 	{Key: "overview", Title: "运行状态"},
 	{Key: "config", Title: "隧道配置"},
+	{Key: "remote", Title: "远程管理"},
 	{Key: "logs", Title: "运行日志"},
 }
 var sakuraPage = template.Must(template.ParseFS(ui, "ui/sakura.html", "ui/shell.html"))
@@ -74,6 +75,7 @@ func (s sakuraState) ActiveLabel() string {
 
 type sakuraView struct {
 	State  sakuraState
+	Remote remoteView
 	Tab    string
 	CSRF   string
 	Notice string
@@ -138,6 +140,20 @@ var sakuraNotices = map[string]string{
 }
 
 func (m sakuraModule) render(w http.ResponseWriter, r *http.Request, tab string, status int, message string) {
+	view := sakuraView{CSRF: sessionFormToken(r, "jz02-frpc-csrf-v1"), Error: message}
+	if tab == "remote" {
+		view.Tab, view.Remote = tab, remoteFor(r).snapshot()
+		if r.Method == http.MethodGet && r.URL.Query().Get("revision") == "1" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			io.WriteString(w, view.Remote.Revision)
+			return
+		}
+		if message == "" && r.URL.Query().Get("result") == "remote" {
+			view.Notice = "远程管理设置已保存并生效。"
+		}
+		renderSakura(w, view, status)
+		return
+	}
 	op := "status"
 	switch tab {
 	case "logs":
@@ -156,10 +172,14 @@ func (m sakuraModule) render(w http.ResponseWriter, r *http.Request, tab string,
 			status = http.StatusServiceUnavailable
 		}
 	}
-	view := sakuraView{State: state, Tab: tab, CSRF: sessionFormToken(r, "jz02-frpc-csrf-v1"), Error: message}
+	view.State, view.Tab, view.Error = state, tab, message
 	if message == "" {
 		view.Notice = sakuraNotices[r.URL.Query().Get("result")]
 	}
+	renderSakura(w, view, status)
+}
+
+func renderSakura(w http.ResponseWriter, view sakuraView, status int) {
 	var page bytes.Buffer
 	if err := sakuraPage.ExecuteTemplate(&page, "sakura.html", view); err != nil {
 		http.Error(w, "暂时无法显示内网穿透页面。", http.StatusInternalServerError)
@@ -199,12 +219,35 @@ func (m sakuraModule) post(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := r.PostForm
+	if form.Get("action") == "remote" {
+		tab = "remote"
+	}
 	csrf := sessionFormToken(r, "jz02-frpc-csrf-v1")
 	if len(form["csrf"]) != 1 || csrf == "" || !hmac.Equal([]byte(csrf), []byte(form.Get("csrf"))) {
 		fail(http.StatusForbidden, "页面凭据已失效，请刷新后重试。")
 		return
 	}
 	action := form.Get("action")
+	if len(form["action"]) == 1 && action == "remote" {
+		cfg, err := remoteForm(form)
+		if err != nil {
+			fail(http.StatusBadRequest, err.Error())
+			return
+		}
+		store := remoteFor(r)
+		status, message := store.save(form.Get("revision"), cfg)
+		if status != http.StatusSeeOther {
+			fail(status, message)
+			return
+		}
+		if store.external && !cfg.allows(r.Host) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			io.WriteString(w, "设置已保存，当前地址已停用。请通过 USB、局域网或其他已授权的地址重新访问。")
+			return
+		}
+		http.Redirect(w, r, sakuraModulePath+"?tab=remote&result=remote", http.StatusSeeOther)
+		return
+	}
 	if len(form["action"]) != 1 || sakuraNotices[action] == "" {
 		fail(http.StatusBadRequest, "未识别的隧道操作。")
 		return

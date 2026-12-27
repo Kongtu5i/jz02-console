@@ -95,14 +95,20 @@ func loadConsoleConfig(statePath, legacyPath, tokenPath, socketPath string) (con
 }
 
 func saveAdmin(path string, admin adminCredential, first bool) error {
+	return savePrivateJSON(path, admin, first)
+}
+
+func savePrivateJSON(path string, value any, first bool) error {
 	dir := filepath.Dir(path)
-	file, err := os.CreateTemp(dir, ".admin-*")
+	file, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	if err := json.NewEncoder(file).Encode(admin); err != nil {
+	encoder := json.NewEncoder(file)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(value); err != nil {
 		return err
 	}
 	if err := file.Sync(); err != nil {

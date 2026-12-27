@@ -40,7 +40,7 @@ mkdir -p bin
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o bin/jz02-console .
 ```
 
-按[部署指南](docs/deployment.md)准备专用用户、TLS 文件与初始化令牌。管理入口只绑定明确的回环或私网 IPv4 地址。请勿将管理端口作为业务服务转发到公网。更改无线网络前先验证 USB 管理通道。
+按[部署指南](docs/deployment.md)准备专用用户、TLS 文件与初始化令牌。管理入口只绑定明确的回环或私网 IPv4 地址。请勿将管理端口作为业务服务直接转发到公网。如需[远程管理](docs/features.md#远程管理)，先完成本地初始化，设置隧道访问认证并授权指定域名和端口。更改无线网络前先验证 USB 管理通道。
 
 ## 参与开发
 

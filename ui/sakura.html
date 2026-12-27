@@ -1,4 +1,20 @@
 {{define "sakura-csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+{{define "remote-host"}}
+<div class="remote-row">
+  <div class="remote-fields">
+    <label class="settings-field"><span>备注（可选）</span><input name="name" maxlength="32" placeholder="例如，家庭设备" value="{{.Name}}"></label>
+    <label class="settings-field remote-domain"><span>授权域名</span><input name="domain" maxlength="253" autocapitalize="none" spellcheck="false" placeholder="panel.example.com" value="{{.Domain}}"></label>
+    <label class="settings-field"><span>公网端口</span><input name="port" type="number" inputmode="numeric" min="1" max="65535" placeholder="443" value="{{if .Port}}{{.Port}}{{end}}"></label>
+    <label class="settings-field"><span>状态</span><select name="active"><option value="1"{{if .Enabled}} selected{{end}}>启用</option><option value="0"{{if not .Enabled}} selected{{end}}>停用</option></select></label>
+    <button type="button" class="secondary-button remote-delete">删除</button>
+  </div>
+  {{if .Domain}}<div class="remote-link">
+    <code>{{.URL}}</code>
+    <button type="button" class="remote-copy">复制地址</button>
+    {{if .Enabled}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">打开后台 ↗</a>{{end}}
+  </div>{{end}}
+</div>
+{{end}}
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -6,7 +22,8 @@
   {{template "theme-head" .}}
   <title>SakuraFrp 穿透 · JZ02V10</title>
   <link rel="stylesheet" href="/assets/proxy.css?v=5">
-  <link rel="stylesheet" href="/assets/sakura.css?v=2">
+  <link rel="stylesheet" href="/assets/sakura.css?v=3">
+  {{if eq .Tab "remote"}}<script defer src="/assets/remote-access.js?v=1"></script>{{end}}
 </head>
 <body>
   <a class="skip-link" href="#content">跳转到主要内容</a>
@@ -16,7 +33,43 @@
       <nav class="px-tabs" aria-label="SakuraFrp 穿透">{{range .Tabs}}<a href="/modules/sakurafrp?tab={{.Key}}"{{if eq .Key $.Tab}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}</nav>
       {{with .Error}}<p class="form-state form-error" role="alert">{{.}}</p>{{end}}
       {{with .Notice}}<p class="form-state form-success" role="status">{{.}}</p>{{end}}
-      {{if .State.OK}}
+      {{if eq .Tab "remote"}}
+      {{with .Remote.Warning}}<p class="form-state form-error" role="alert">{{.}}</p>{{end}}
+      <p class="form-state" id="remote-update" role="status" hidden></p>
+      <form id="remote-access" method="post" action="/modules/sakurafrp?tab=remote" autocomplete="off" data-limit="{{.Remote.Limit}}">
+        {{template "sakura-csrf" .}}<input type="hidden" name="action" value="remote">
+        <input type="hidden" name="revision" value="{{.Remote.Revision}}">
+        <section class="data-panel px-panel">
+          <div class="px-heading">
+            <div><h2>远程管理</h2><p class="form-hint">仅允许通过白名单中启用的 HTTPS 地址登录。关闭后保留列表，USB 和局域网仍可访问。</p></div>
+            <label class="remote-toggle"><input type="checkbox" role="switch" aria-label="允许远程管理" name="enabled" value="1"{{if .Remote.Enabled}} checked{{end}}><span></span></label>
+          </div>
+          <p class="remote-note">建议先设置独立的隧道访问密码，再开启远程管理。请保留本地管理入口，避免修改后断开连接。</p>
+        </section>
+        <section class="data-panel px-panel">
+          <div class="px-heading"><div><h2>域名白名单</h2><p class="form-hint">每项匹配一个域名和公网端口，最多 {{.Remote.Limit}} 项。域名无需填写协议，不支持通配符。</p></div>
+            <button class="secondary-button" type="button" id="remote-add">＋ 添加域名</button>
+          </div>
+          <div id="remote-list">
+            {{range .Remote.Hosts}}{{template "remote-host" .}}{{else}}{{template "remote-host" .Remote.EmptyHost}}{{end}}
+          </div>
+          <template id="remote-template">{{template "remote-host" .Remote.EmptyHost}}</template>
+          <p class="form-hint" id="remote-empty" hidden>暂无授权地址。请添加域名后再开启远程管理。</p>
+          <div class="px-actions">
+            <button class="primary-button" type="submit"{{if not .Remote.Revision}} disabled{{end}}>保存并生效</button>
+            <a class="secondary-button" href="/modules/sakurafrp?tab=remote">取消更改</a>
+            <span role="status" class="form-hint" id="remote-state"></span>
+          </div>
+        </section>
+        <details class="data-panel px-panel px-fold">
+          <summary><span>隧道与配置文件说明<small>查看 HTTPS 转发要求和手动编辑方式。</small></span></summary>
+          <div class="frpc-targets">
+            <p>在樱花穿透绑定子域名，本地目标默认填 <code>127.0.0.1:8443</code>，选择「反代至 HTTPS」，保留原始 Host 和 Origin。白名单填写节点分配的公网端口。</p>
+            <p>管理台将配置保存在管理员状态目录的 <code>remote-access.json</code>。手动修改后下次访问即生效，页面会自动检查更新。首次初始化请从本地完成。</p>
+          </div>
+        </details>
+      </form>
+      {{else if .State.OK}}
         {{if eq .Tab "logs"}}
         <section class="data-panel px-panel"><h2>客户端近期日志</h2>
           {{with .State.Logs}}<pre class="frpc-logs" tabindex="0" aria-label="近期日志">{{.}}</pre>{{else}}<p class="px-empty">暂无运行日志。启动客户端后可在这里查看连接结果。</p>{{end}}
